@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f4c5c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Clinical Albums" />
+  <title>Clinical Photo Album Tool</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+  <!-- Google Sign-In for team members -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- On-device OCR (no patient data sent to external AI servers) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+</head>
+<body>
+  <!-- Auth Gate -->
+  <section id="auth-screen" class="screen active">
+    <div class="auth-card">
+      <img src="/icon.svg" alt="Clinical Albums" class="auth-logo" />
+      <h1>Clinical Photo Albums</h1>
+      <p class="subtitle">
+        Scan printed discharge summaries, capture clinical &amp; X-ray photos, and file them automatically into Google Photos albums.
+      </p>
+      <div id="google-signin-btn" class="signin-wrap"></div>
+      <p id="auth-error" class="error-banner hidden"></p>
+      <p class="privacy-note">
+        Authorized team members only. You sign in with your own Google account—personal data on the owner account stays private.
+      </p>
+    </div>
+  </section>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="app-title">Clinical Albums</span>
+        <span id="online-pill" class="pill pill-online">Online</span>
+      </div>
+      <div class="topbar-right">
+        <span id="user-name" class="user-chip"></span>
+        <button id="signout-btn" class="btn-ghost-sm" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- CAPTURE TAB -->
+      <section id="tab-capture" class="tab-panel active">
+        <!-- Step 1: Discharge Summary Scan (Optional) -->
+        <div class="card">
+          <div class="step-label">1. Discharge Summary <span style="font-weight:400;font-size:12px;color:#5b6d78;">(Optional)</span></div>
+          <p class="hint">
+            Snap or import Page 1 to auto-fill Patient ID, Name, Diagnosis &amp; Procedure — or skip and enter details manually below.
+            <em>History &amp; personal contact details are never saved.</em>
+          </p>
+          <div class="btn-row">
+            <label class="btn btn-primary">
+              📷 Scan Summary
+              <input id="summary-camera-input" type="file" accept="image/*" capture="environment" hidden />
+            </label>
+            <label class="btn btn-secondary">
+              🖼️ From Gallery
+              <input id="summary-gallery-input" type="file" accept="image/*" hidden />
+            </label>
+          </div>
+          <div class="btn-row" style="margin-top:8px;">
+            <button id="summary-gphotos-btn" class="btn btn-secondary" style="padding:10px;font-size:13px;" type="button">
+              ☁️ Pick from Google Photos
+            </button>
+            <button id="manual-entry-btn" class="btn btn-secondary" style="padding:10px;font-size:13px;" type="button">
+              ✏️ Enter Manually
+            </button>
+          </div>
+          <div id="scan-status" class="status-line hidden"></div>
+        </div>
+
+        <!-- Step 2: Confirm Details & Match Banner -->
+        <div class="card" id="patient-details-card">
+          <div class="step-label">2. Patient Details &amp; Album</div>
+          <div id="match-banner" class="match-banner hidden"></div>
+
+          <div class="field-grid">
+            <label class="field">
+              <span>Patient ID *</span>
+              <div class="input-with-btn">
+                <input id="patient-id" type="text" placeholder="e.g. 1126058022" autocomplete="off" />
+                <button id="lookup-btn" class="btn-inline" type="button">Check</button>
+              </div>
+            </label>
+
+            <label class="field">
+              <span>Patient Name *</span>
+              <input id="patient-name" type="text" placeholder="Full patient name" autocomplete="off" />
+            </label>
+
+            <label class="checkbox-row">
+              <input id="strip-prefix" type="checkbox" checked />
+              <span>Strip Mr. / Mrs. / Ms. from album title</span>
+            </label>
+
+            <label class="field">
+              <span>Full Diagnosis <small style="font-weight:400;color:#5b6d78;">(saved in Sheet)</small></span>
+              <textarea id="diagnosis" rows="2" placeholder="Full diagnosis from discharge summary"></textarea>
+            </label>
+
+            <label class="field">
+              <span>Short Diagnosis <small style="font-weight:400;color:#5b6d78;">(used in Album Name)</small></span>
+              <input id="album-diagnosis" type="text" placeholder="e.g. Type IIIb Open Tibia" autocomplete="off" />
+            </label>
+
+            <label class="field">
+              <span>Procedure Done</span>
+              <textarea id="procedure" rows="2" placeholder="Saved in Google Sheet log only"></textarea>
+            </label>
+
+            <div class="two-col">
+              <label class="field">
+                <span>Visit Type</span>
+                <select id="visit-type">
+                  <option value="Initial">Initial</option>
+                  <option value="OPD Review">OPD Review</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Visit Date</span>
+                <input id="visit-date" type="date" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Album Title (preview)</span>
+              <input id="album-title-preview" type="text" placeholder="Patient Name, Patient ID, Short Diagnosis" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Step 3: Clinical Photos, Videos & Radiology -->
+        <div class="card">
+          <div class="step-label">3. Clinical Photos, Videos &amp; Radiology</div>
+          <div class="btn-row">
+            <label class="btn btn-primary">
+              📸 Take Photo
+              <input id="photo-camera-input" type="file" accept="image/*" capture="environment" hidden />
+            </label>
+            <label class="btn btn-primary">
+              🎥 Record Video
+              <input id="video-camera-input" type="file" accept="video/*" capture="environment" hidden />
+            </label>
+          </div>
+          <div class="btn-row" style="margin-top:8px;">
+            <label class="btn btn-secondary">
+              🖼️ Gallery / WhatsApp
+              <input id="photo-gallery-input" type="file" accept="image/*,video/*" multiple hidden />
+            </label>
+            <button id="photo-gphotos-btn" class="btn btn-secondary" style="padding:10px;font-size:13px;" type="button">
+              ☁️ Google Photos
+            </button>
+          </div>
+          <div id="gphotos-status" class="status-line hidden"></div>
+          <label class="field" style="margin-top:10px;">
+            <span>Default tag for new photos &amp; videos</span>
+            <select id="default-photo-tag">
+              <option value="Pre-op Clinical Photos & Videos">Pre-op Clinical Photos &amp; Videos</option>
+              <option value="Intra-op Clinical Photos & Videos">Intra-op Clinical Photos &amp; Videos</option>
+              <option value="Post-op Clinical Photos & Videos">Post-op Clinical Photos &amp; Videos</option>
+              <option value="Pre-op Radiology">Pre-op Radiology</option>
+              <option value="Intraoperative C-arm Pictures">Intraoperative C-arm Pictures</option>
+              <option value="Post-op Radiology">Post-op Radiology</option>
+              <option value="Follow-up Radiology">Follow-up Radiology</option>
+              <option value="Discharge Summary">Discharge Summary</option>
+            </select>
+          </label>
+          <div id="photo-list" class="photo-grid"></div>
+        </div>
+
+        <!-- Upload Action -->
+        <div class="sticky-action">
+          <button id="upload-btn" class="btn btn-success btn-block" type="button">
+            Save &amp; Upload to Google Photos
+          </button>
+          <button id="reset-btn" class="btn-ghost-sm" type="button">Clear form</button>
+        </div>
+        <div id="upload-feedback" class="feedback-box hidden"></div>
+      </section>
+
+      <!-- CASES TAB -->
+      <section id="tab-cases" class="tab-panel">
+        <div class="card">
+          <div class="step-label">Album Log &amp; Search</div>
+          <div class="input-with-btn">
+            <input id="case-search" type="search" placeholder="Search by Patient ID, Name, or Diagnosis" />
+            <button id="refresh-cases-btn" class="btn-inline" type="button">Refresh</button>
+          </div>
+          <div id="cases-list" class="cases-list"></div>
+        </div>
+      </section>
+
+      <!-- OFFLINE QUEUE TAB -->
+      <section id="tab-queue" class="tab-panel">
+        <div class="card">
+          <div class="row-between">
+            <div class="step-label">Offline Upload Queue</div>
+            <button id="retry-queue-btn" class="btn-inline" type="button">Retry All</button>
+          </div>
+          <p class="hint">
+            Visits captured without signal are safely queued on this phone and upload automatically once you're back online.
+          </p>
+          <div id="queue-list" class="cases-list"></div>
+        </div>
+      </section>
+
+      <!-- ADMIN TAB -->
+      <section id="tab-admin" class="tab-panel">
+        <div class="card">
+          <div class="step-label">Add Team Member</div>
+          <form id="add-member-form" class="field-grid">
+            <label class="field">
+              <span>Full Name</span>
+              <input id="member-name" type="text" placeholder="e.g. Dr. Arun Kumar" required />
+            </label>
+            <label class="field">
+              <span>Google Email</span>
+              <input id="member-email" type="email" placeholder="member@gmail.com" required />
+            </label>
+            <label class="field">
+              <span>Role</span>
+              <select id="member-role">
+                <option value="Member">Member (Upload &amp; View Cases)</option>
+                <option value="Admin">Admin (Can Add/Remove Team)</option>
+              </select>
+            </label>
+            <button class="btn btn-primary btn-block" type="submit">Add / Reactivate Member</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <div class="step-label">Team Members</div>
+            <button id="refresh-team-btn" class="btn-inline" type="button">Refresh</button>
+          </div>
+          <div id="team-list" class="cases-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="capture" type="button">
+        <span class="nav-icon">📷</span>
+        <span>Capture</span>
+      </button>
+      <button class="nav-btn" data-tab="cases" type="button">
+        <span class="nav-icon">📁</span>
+        <span>Cases</span>
+      </button>
+      <button class="nav-btn" data-tab="queue" type="button">
+        <span class="nav-icon">⏳</span>
+        <span>Queue <span id="queue-badge" class="badge hidden">0</span></span>
+      </button>
+      <button id="nav-admin-btn" class="nav-btn hidden" data-tab="admin" type="button">
+        <span class="nav-icon">👥</span>
+        <span>Team</span>
+      </button>
+    </nav>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

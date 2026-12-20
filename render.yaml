@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: clinical-photo-albums
+    runtime: node
+    plan: free
+    buildCommand: cd backend && npm install --omit=dev
+    startCommand: cd backend && node src/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: OWNER_REFRESH_TOKEN
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: SPREADSHEET_ID
+        sync: false
+      - key: GOOGLE_VISION_API_KEY
+        sync: false

@@ -20,13 +20,13 @@ export function validateConfig() {
 
 export const config = {
   port: Number(process.env.PORT || 8080),
-  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
-  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-  ownerRefreshToken: process.env.OWNER_REFRESH_TOKEN || '',
+  googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+  googleClientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+  ownerRefreshToken: (process.env.OWNER_REFRESH_TOKEN || '').trim(),
   adminEmail: (process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
-  spreadsheetId: process.env.SPREADSHEET_ID || '',
+  spreadsheetId: (process.env.SPREADSHEET_ID || '').trim(),
   googleVisionApiKey: (process.env.GOOGLE_VISION_API_KEY || '').trim(),
-  oauthRedirectUri: process.env.OAUTH_REDIRECT_URI || 'http://localhost:3456/oauth2callback',
+  oauthRedirectUri: (process.env.OAUTH_REDIRECT_URI || 'http://localhost:3456/oauth2callback').trim(),
   allowLocalDevBypass: process.env.ALLOW_LOCAL_DEV_BYPASS === 'true',
   // Exact sheet tab names
   albumsSheetName: 'Albums Log',

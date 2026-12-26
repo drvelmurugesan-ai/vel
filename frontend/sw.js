@@ -1,4 +1,4 @@
-const CACHE_NAME = 'clinical-albums-v12';
+const CACHE_NAME = 'clinical-albums-v13';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,6 +6,7 @@ const APP_SHELL = [
   '/icon.svg',
   '/manifest.webmanifest',
   '/js/app.js',
+  '/js/camera.js',
   '/js/parser.js',
   '/js/scanner.js',
   '/js/picker.js',

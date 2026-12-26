@@ -2,6 +2,7 @@ import { buildAlbumTitle, shortenDiagnosisForAlbum } from './parser.js';
 import { scanDischargeSummary } from './scanner.js';
 import { enqueueVisit, getQueuedVisits, removeQueuedVisit } from './queue.js';
 import { pickFromGooglePhotos } from './picker.js';
+import { initCameraModal, isLiveCameraSupported, openCameraModal } from './camera.js';
 
 const TOKEN_STORAGE_KEY = 'clinical_albums_id_token';
 
@@ -71,6 +72,12 @@ async function init() {
   }
 
   $('visit-date').value = todayIso();
+  initCameraModal({
+    tags: MEDIA_TAGS,
+    onCapture: (file, tag) => {
+      addSinglePhoto(file, tag || $('default-photo-tag').value || MEDIA_TAGS[0]);
+    },
+  });
   bindEvents();
   updateOnlineStatus();
   await refreshQueueBadge();
@@ -220,7 +227,9 @@ function bindEvents() {
     if (val) lookupPatientId(val);
   });
 
-  // Clinical photos, videos & radiology (camera, video, gallery/WhatsApp, Google Photos)
+  // Clinical photos, videos & radiology (live multi-shot camera + fallback inputs)
+  $('open-camera-photo-btn').addEventListener('click', () => launchCameraOrFallback('photo'));
+  $('open-camera-video-btn').addEventListener('click', () => launchCameraOrFallback('video'));
   $('photo-camera-input').addEventListener('change', (e) => {
     addPhotoFiles(e.target.files);
     e.target.value = '';
@@ -422,6 +431,25 @@ async function lookupPatientId(rawId) {
 // ---------------------------------------------------------------------------
 // Step 3: Photo Management
 // ---------------------------------------------------------------------------
+async function launchCameraOrFallback(mode) {
+  const defaultTag = $('default-photo-tag').value || MEDIA_TAGS[0];
+  if (isLiveCameraSupported()) {
+    try {
+      await openCameraModal({ mode, defaultTag });
+      return;
+    } catch (err) {
+      const statusEl = $('gphotos-status');
+      statusEl.classList.remove('hidden');
+      statusEl.textContent = `Camera permission needed (${err.message}). Opening standard picker instead...`;
+    }
+  }
+  if (mode === 'video') {
+    $('video-camera-input').click();
+  } else {
+    $('photo-camera-input').click();
+  }
+}
+
 function addSinglePhoto(file, tag) {
   const url = URL.createObjectURL(file);
   state.photos.push({ file, url, tag });

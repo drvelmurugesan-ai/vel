@@ -1,4 +1,4 @@
-import { parseDischargeSummaryText } from './parser.js';
+import { isLikelyPhoneOrNonPatientNumber, parseDischargeSummaryText } from './parser.js';
 
 /**
  * Attempts fast 1D barcode detection using the browser's built-in BarcodeDetector API.
@@ -94,15 +94,18 @@ async function renderCropForOcr(bitmap, { xPct, yPct, wPct, hPct, targetWidth = 
 }
 
 /**
- * Extracts an 8–14 digit Patient ID from the top-right ID crop text even if
- * the "Patient ID" label itself was garbled by OCR. Ignores IP/Phone/Pin lines.
+ * Extracts an 8–14 digit Patient ID from the top-right ID zone while strictly
+ * rejecting Indian mobile numbers (6–9xxxxxxxxx) and IP/Phone/Contact/Pin lines.
  */
 function extractFallbackIdFromZone(zoneText) {
   const lines = String(zoneText || '').replace(/\r/g, '').split('\n');
   for (const line of lines) {
-    if (/\b(?:ip\s*no|ip\s*num|phone|mob|pin|mlc)\b/i.test(line)) continue;
-    const match = line.match(/\b(\d{8,14})\b/);
-    if (match) return match[1];
+    const matches = line.matchAll(/\b(\d{8,14})\b/g);
+    for (const m of matches) {
+      const candidate = m[1];
+      if (isLikelyPhoneOrNonPatientNumber(candidate, line)) continue;
+      return candidate;
+    }
   }
   return '';
 }

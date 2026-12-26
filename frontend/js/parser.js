@@ -118,24 +118,51 @@ export function parseHospitalDate(raw) {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Returns true if a 10-digit number looks like an Indian mobile number (starts with 6–9)
+ * or appears next to phone/contact/IP/PIN labels so it is never mistaken for Patient ID.
+ */
+export function isLikelyPhoneOrNonPatientNumber(digits, lineContext = '') {
+  const clean = String(digits || '').replace(/\D/g, '');
+  if (!clean) return true;
+  if (/\b(?:phone|ph\.?|mob(?:ile)?|tel(?:ephone)?|cell|contact|whatsapp|ip\s*no|ip\s*num|ip\s*:|pin\s*code|pin\s*:|mlc)\b/i.test(lineContext)) {
+    return true;
+  }
+  // Indian mobile numbers are 10 digits starting with 6, 7, 8, or 9 (or 12 digits starting with 91[6-9])
+  if (/^[6-9]\d{9}$/.test(clean) || /^91[6-9]\d{9}$/.test(clean)) {
+    return true;
+  }
+  return false;
+}
+
 export function parseDischargeSummaryText(rawText, barcodePatientId = '') {
   const fullText = String(rawText || '').replace(/\r/g, '');
 
   // Truncate immediately at "History And Presenting Complaints" (tolerating clipped "Hi")
   const historyStopMatch = fullText.search(
-    /(?:hi)?story\s+and\s+presenting\s+complaints|presenting\s+complaints/i
+    /(?:hi)?story\s+and\s+presenting\s+complaints|presenting\s+complaints|chief\s+complaints/i
   );
   const text = historyStopMatch >= 0 ? fullText.slice(0, historyStopMatch) : fullText;
 
-  // --- Patient ID (permanent unique ID; never IP Number or Phone) ---
+  // --- Patient ID (permanent unique ID; NEVER IP Number or Phone) ---
   let patientId = cleanSingleLine(barcodePatientId).replace(/[^0-9A-Za-z]/g, '');
   if (!patientId) {
-    // 1. Direct match tolerating OCR clipping like "tient ID:" or "PatientID:"
-    const idMatch =
-      text.match(/(?:pa?tient|tient|pat|hosp(?:ital)?)\s*id\s*[:;=\->.\s]*([0-9]{6,14})/i) ||
-      text.match(/\bID\s*[:;=\->]+\s*([0-9]{6,14})/i);
-    if (idMatch) {
-      patientId = idMatch[1].trim();
+    // 1. Direct match on explicit hospital/patient ID labels (supports IP discharge & OPD slips)
+    const idPatterns = [
+      /(?:pa?tient|tient|pat|hosp(?:ital)?|uh|mrd|reg(?:istration)?)\s*(?:id|no\.?|num(?:ber)?)\s*[:;=\->.\s]*([0-9]{6,14})/i,
+      /\bUHID\s*[:;=\->.\s]*([0-9]{6,14})/i,
+      /\bID\s*[:;=\->]+\s*([0-9]{6,14})/i,
+    ];
+    for (const rx of idPatterns) {
+      const m = text.match(rx);
+      if (m && m[1]) {
+        const candidate = m[1].trim();
+        const isLoose = rx.source.startsWith('\\bID');
+        if (!isLoose || !isLikelyPhoneOrNonPatientNumber(candidate, '')) {
+          patientId = candidate;
+          break;
+        }
+      }
     }
   }
 
@@ -147,8 +174,8 @@ export function parseDischargeSummaryText(rawText, barcodePatientId = '') {
   if (nameMatch) {
     let rawName = nameMatch[1];
     // Cut off before right-column fields on the same line
-    rawName = rawName.replace(/\s+(?:pa?tient|tient|ae)?\s*id\b.*$/i, '');
-    rawName = rawName.replace(/\s+\b(?:mlc|age|sex|phone)\b.*$/i, '');
+    rawName = rawName.replace(/\s+(?:pa?tient|tient|ae|uh|hosp(?:ital)?)?\s*(?:id|uhid)\b.*$/i, '');
+    rawName = rawName.replace(/\s+\b(?:mlc|age|sex|phone|ph\.?|mob(?:ile)?|ip\s*no)\b.*$/i, '');
     // Strip stray trailing OCR digits/symbols (e.g. "MAYILMURUGAN K 0")
     rawName = rawName.replace(/\s+[0-9]+\s*$/g, '');
     // Strip stray leading digits/symbols before honorifics (e.g. "1 Mr. MAYILMURUGAN")
@@ -159,29 +186,37 @@ export function parseDischargeSummaryText(rawText, barcodePatientId = '') {
     patientName = cleanSingleLine(rawName);
   }
 
-  // --- Admitted / Discharged Dates (for initial visit date) ---
+  // --- Admitted / Discharged / Visit Dates ---
   let dischargedOn = '';
   const discMatch = text.match(/Discharged\s*On\s*[:;=\->.\s]*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
   if (discMatch) dischargedOn = parseHospitalDate(discMatch[1]);
 
   let admittedOn = '';
-  const admMatch = text.match(/(?:Admitted|Ramived|Admited)\s*On\s*[:;=\->.\s]*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
+  const admMatch = text.match(/(?:Admitted|Ramived|Admited|Visit\s*Date|Date)\s*(?:On)?\s*[:;=\->.\s]*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
   if (admMatch) admittedOn = parseHospitalDate(admMatch[1]);
 
-  // --- Diagnosis block (between "Diagnosis" and "Procedure") ---
-  // Tolerates stray binder symbols/letters before the heading (e.g. "i Diagnosis", "| n Diagnosis")
+  // --- Diagnosis block (supports BOTH same-line "Diagnosis : ..." AND next-line blocks) ---
+  const procHeading = '(?:Procedure(?:\\s+Done)?|Surgery(?:\\s+Done)?|Operation(?:\\s+Done)?|Treatment(?:\\s+Given)?)';
+  const stopHeadings = `${procHeading}|Clinical\\s+Findings|Examination|Course\\s+In\\s+Hospital|Advice|Plan|Medications`;
+
   let diagnosis = '';
   const diagMatch = text.match(
-    /(?:^|\n)[^\n]{0,12}\bDiagnosis\b[^\n]*\n+([\s\S]*?)(?=\n[^\n]{0,12}\bProcedure\b|$)/i
+    new RegExp(
+      `(?:^|\\n)[^\\n]{0,14}\\b(?:(?:Final|Provisional|Clinical|Primary)\\s+)?Diagnosis\\b\\s*[:;=\\->]*\\s*([\\s\\S]*?)(?=\\n[^\\n]{0,14}\\b(?:${stopHeadings})\\b|$)`,
+      'i'
+    )
   );
   if (diagMatch) {
     diagnosis = cleanBlockLines(diagMatch[1]);
   }
 
-  // --- Procedure block (between "Procedure" and truncated end before History) ---
+  // --- Procedure block (supports BOTH same-line "Procedure : ..." AND next-line blocks) ---
   let procedure = '';
   const procMatch = text.match(
-    /(?:^|\n)[^\n]{0,12}\bProcedure\b[^\n]*\n+([\s\S]*?)$/i
+    new RegExp(
+      `(?:^|\\n)[^\\n]{0,14}\\b${procHeading}\\b\\s*[:;=\\->]*\\s*([\\s\\S]*?)(?=\\n[^\\n]{0,14}\\b(?:Clinical\\s+Findings|Examination|Course\\s+In\\s+Hospital|Advice|Plan|Medications)\\b|$)`,
+      'i'
+    )
   );
   if (procMatch) {
     procedure = cleanBlockLines(procMatch[1]);

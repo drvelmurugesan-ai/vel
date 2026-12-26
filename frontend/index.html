@@ -143,15 +143,15 @@
         <div class="card">
           <div class="step-label">3. Clinical Photos, Videos &amp; Radiology</div>
           <div class="btn-row">
-            <label class="btn btn-primary">
-              📸 Take Photo
-              <input id="photo-camera-input" type="file" accept="image/*" capture="environment" hidden />
-            </label>
-            <label class="btn btn-primary">
+            <button id="open-camera-photo-btn" class="btn btn-primary" type="button">
+              📸 Take Photos
+            </button>
+            <button id="open-camera-video-btn" class="btn btn-primary" type="button">
               🎥 Record Video
-              <input id="video-camera-input" type="file" accept="video/*" capture="environment" hidden />
-            </label>
+            </button>
           </div>
+          <input id="photo-camera-input" type="file" accept="image/*" capture="environment" hidden />
+          <input id="video-camera-input" type="file" accept="video/*" hidden />
           <div class="btn-row" style="margin-top:8px;">
             <label class="btn btn-secondary">
               🖼️ Gallery / WhatsApp
@@ -266,6 +266,34 @@
         <span>Team</span>
       </button>
     </nav>
+  </div>
+
+  <!-- Full-Screen Multi-Shot Camera & Video Recorder Modal -->
+  <div id="camera-modal" class="camera-modal hidden" role="dialog" aria-label="Clinical Camera">
+    <div class="camera-topbar">
+      <select id="camera-tag-select" class="camera-tag-select"></select>
+      <button id="camera-done-btn" class="camera-done-btn" type="button">Close</button>
+    </div>
+
+    <div class="camera-stage">
+      <video id="camera-preview" autoplay playsinline muted></video>
+      <div id="camera-flash" class="camera-flash"></div>
+      <div id="camera-rec-pill" class="camera-rec-pill hidden">● REC 00:00</div>
+      <div id="camera-status-msg" class="camera-status-msg"></div>
+    </div>
+
+    <div class="camera-controls">
+      <div id="camera-thumb-strip" class="camera-thumb-strip"></div>
+      <div class="camera-mode-row">
+        <button id="camera-mode-photo" class="camera-mode-btn active" type="button">PHOTO</button>
+        <button id="camera-mode-video" class="camera-mode-btn" type="button">VIDEO</button>
+      </div>
+      <div class="camera-shutter-row">
+        <div class="camera-spacer"></div>
+        <button id="camera-shutter-btn" class="camera-shutter-btn" type="button" aria-label="Capture"></button>
+        <button id="camera-flip-btn" class="camera-flip-btn" type="button" title="Switch camera">🔄</button>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="/js/app.js"></script>
